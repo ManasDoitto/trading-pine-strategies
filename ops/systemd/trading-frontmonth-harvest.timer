@@ -1,0 +1,7 @@
+[Unit]
+Description=Front-month futures harvest, 00:05 IST daily (after MCX close, before nightly backup)
+[Timer]
+OnCalendar=*-*-* 00:05:00
+Persistent=false
+[Install]
+WantedBy=timers.target
