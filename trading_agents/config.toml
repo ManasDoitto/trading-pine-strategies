@@ -145,6 +145,14 @@ reversal_exit = true
 # large trend-riding wins, so treat this as a loose target, not a tight one).
 ref_rr = 5.7
 session = ["09:15", "23:30"]
+# be_trigger_R / be_lock_R (ACTIVATED 2026-12-31): validated on train/test + a 45-combo grid, and a
+# continuous-trail alternative was tested and rejected (worse PF/net/DD - see
+# crude-breakeven-stop-2026-12-31 memory). Once a position reaches +1.25R running profit, the stop
+# raises to entry + 0.30R - cuts full-history max DD ~23% with net roughly flat (PF 1.772->1.88).
+# Piece B (trading_exec/runner.py::check_breakeven_alerts) sends the real-time "move your stop now"
+# Telegram alert; no CRUDEOIL trade was open at activation, so no mid-trade regime mix.
+be_trigger_R = 1.25
+be_lock_R = 0.30
 
 [strategy.SILVER]
 # v4.1 bo(3): #1's flip entry OR a 3-bar Donchian breakout, same EMA9/22 trend filter and stops as

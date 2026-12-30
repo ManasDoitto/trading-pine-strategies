@@ -75,6 +75,7 @@ def _when(iso):
 
 
 EXIT_ALERTS_STORE = "exit_alerts_sent.json"
+BE_ALERTS_STORE = "be_alerts_sent.json"
 
 
 def _exit_alert_keys():
@@ -86,6 +87,18 @@ def _exit_alert_keys():
 
 def _save_exit_alert_keys(keys):
     p = data_dir() / EXIT_ALERTS_STORE
+    p.write_text(json.dumps(sorted(keys)[-500:]), encoding="utf-8")   # keep it small
+
+
+def _be_alert_keys():
+    p = data_dir() / BE_ALERTS_STORE
+    if not p.exists():
+        return set()
+    return set(json.loads(p.read_text(encoding="utf-8")))
+
+
+def _save_be_alert_keys(keys):
+    p = data_dir() / BE_ALERTS_STORE
     p.write_text(json.dumps(sorted(keys)[-500:]), encoding="utf-8")   # keep it small
 
 
@@ -139,6 +152,66 @@ def check_exit_now_alerts(client, now=None):
             ], "warning")
     if changed:
         _save_exit_alert_keys(seen)
+
+
+def check_breakeven_alerts(client, now=None):
+    """PROACTIVE "move your stop now" alert for a strategy with be_trigger_R configured (today: none
+    live - [strategy.CRUDEOIL]'s candidate values are commented out in config.toml until a forward
+    test or Piece B review decides to turn them on). The moment an OPEN shadow position's running
+    favourable move reaches be_trigger_R * risk_pts, tells the trader the exact underlying level (and
+    an approximate option-premium level, via the entry delta - informational only, same convention as
+    atm.premium_targets) to move their OWN real stop-loss order to at the broker. The bot still never
+    places or edits a real order - this only ever nudges a human.
+
+    Unlike check_exit_now_alerts, the rule itself only moves the stop ONCE (see signals.py::simulate's
+    be_trigger_R/be_lock_R), so this fires at most once per trade - deliberately chosen over a
+    continuously-trailing design (tested and rejected 2026-12-31: worse PF/net/DD on CrudeOil AND it
+    would need repeated alerts for one manual trader to keep up with, for no backtest benefit).
+    Deduplicated by trade id alone (not bar time), since it never needs to fire twice for one trade."""
+    now = now or datetime.now()
+    open_trades = [t for t in shadow.open_trades() if not t.get("observational")]
+    if not open_trades:
+        return
+    strategies = agents_config().get("strategy", {})
+    seen = _be_alert_keys()
+    changed = False
+    for t in open_trades:
+        if t["id"] in seen:
+            continue
+        strat = strategies.get(t.get("signal_instrument") or t["instrument"])
+        trig = (strat or {}).get("be_trigger_R")
+        if not trig or not t.get("risk_pts"):
+            continue
+        lock = (strat or {}).get("be_lock_R") or 0.0
+        ubars = shadow._underlying_bars(client, t, now)
+        if ubars is None or ubars.empty:
+            continue
+        is_long = t["side"] == "LONG"
+        entry = t["signal_entry"]
+        mfe = (ubars["high"].max() - entry) if is_long else (entry - ubars["low"].min())
+        if mfe < trig * t["risk_pts"]:
+            continue
+        seen.add(t["id"])
+        changed = True
+        sign = 1 if is_long else -1
+        new_sl = round(entry + sign * lock * t["risk_pts"], 2)
+        delta = abs(t.get("entry_delta") or 0)
+        premium_lines = []
+        if delta and t.get("entry_premium") is not None:
+            approx_new_premium = round(max(t["entry_premium"] + (new_sl - entry) * sign * delta, 0), 2)
+            premium_lines = [f"approx option premium ~{approx_new_premium:,.1f} (entry was {t['entry_premium']:,.1f}, "
+                             f"via entry delta {delta:.3f} - informational, not an exit trigger)"]
+        notify(f"[move stop now · simulated] {t['instrument']} {t['side']} reached +{trig:.2f}R", [
+            "SIMULATED prompt - nothing is placed or changed in your Dhan account automatically.",
+            f"{t['symbol']}",
+            f"entry underlying {entry:,.1f}  original risk {t['risk_pts']:.1f} pts  current tracked stop {t['sl']:,.1f}",
+            f"price has moved +{mfe / t['risk_pts']:.2f}R in your favour - the rule says raise your stop to "
+            f"{new_sl:,.1f}" + (f" (locking +{lock:.2f}R)" if lock else " (breakeven)") + ". This fires once per trade.",
+        ] + premium_lines + [
+            "", "If you're holding this by hand, move your REAL stop-loss order at the broker to match.",
+        ], "info")
+    if changed:
+        _save_be_alert_keys(seen)
 
 
 def handle_signal(client, sig, now):
@@ -263,6 +336,7 @@ def tick(client, now=None):
     out = dict(at=now.replace(microsecond=0).isoformat(), signals=[], armed=0, followed=0, opened=0,
                closed=[], watch_closed=[], confirmed_closed=[], risk_warnings=[])
     check_exit_now_alerts(client, now)                    # proactive - before the retrospective checks below
+    check_breakeven_alerts(client, now)                   # proactive - "move your stop now" (no-op until a strategy sets be_trigger_R)
     for sig in poller.poll_once(client, now, since=poller.last_poll()):   # catches up after a restart/outage
         if sig.kind == "armed":
             out["signals"].append(handle_armed(client, sig, now)["signal"])

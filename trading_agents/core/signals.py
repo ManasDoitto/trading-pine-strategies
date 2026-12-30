@@ -96,12 +96,28 @@ def simulate(df, p, start=WARMUP_BARS, next_open=True):
 
     reversal_exit (v4.2, off by default): no fixed target - the only exits are the stop, or an
     opposite-direction ok_l/ok_s signal while a position is open. That decision, like a fresh
-    entry, fills at the NEXT bar's open (Pine's default order timing), via `pending_close`."""
+    entry, fills at the NEXT bar's open (Pine's default order timing), via `pending_close`.
+
+    be_trigger_R / be_lock_R (Crude v4.2 candidate, 2026-12-31, off by default): once a position's
+    running favourable move reaches be_trigger_R * risk_pts, raise its stop to
+    entry + be_lock_R * risk_pts for all LATER bars - a bar that reaches the trigger AND reverses
+    through the ORIGINAL stop in the SAME bar still exits at the original stop (no look-ahead, the
+    same conservative tie-break the hit_sl/hit_tp line already uses). Exit is still tagged "SL"
+    either way (the pnl sign/size says whether it was the original stop or a locked-in profit) - no
+    new result string, so nothing downstream that reads `result` needs to change.
+    Why this exists: 40% of Crude's full -1R losses had already reached +1R open profit first.
+    Validated on a 70/30 train/test split and a 45-combo trigger/lock grid before adding it here -
+    see crude-breakeven-stop-2026-12-31 (memory). 1.25R trigger / 0.30R lock cut max DD ~23% with
+    full-history net roughly flat (PF 1.772->1.88) and held the same direction on both halves.
+    Deliberately NOT turned on in [strategy.CRUDEOIL] yet - see that config section's own comment.
+    None/0 on either -> unchanged from the original behaviour (every other instrument today)."""
     rows = df.to_dict("records")
     trades, pos, pending = [], None, None
     day, day_real, locked = None, 0.0, False
     limit = p.get("day_loss_limit_pts") or 0
     reversal_exit = bool(p.get("reversal_exit"))
+    be_trigger_R = p.get("be_trigger_R")
+    be_lock_R = p.get("be_lock_R") or 0.0
     pending_close = None
 
     def close(px, t, why):
@@ -125,7 +141,7 @@ def simulate(df, p, start=WARMUP_BARS, next_open=True):
             pending_close = None
             just_reversed = True
         if pending is not None:
-            pos = dict(pending, entry_time=r["time"], entry=r["open"])
+            pos = dict(pending, entry_time=r["time"], entry=r["open"], be_moved=False)
             pending = None
         if pos is not None:
             is_long = pos["side"] == "LONG"
@@ -137,6 +153,12 @@ def simulate(df, p, start=WARMUP_BARS, next_open=True):
                 close(r["close"], r["time"], "DAY LIMIT")
             elif reversal_exit and pos is not None and (r["ok_s"] if is_long else r["ok_l"]):
                 pending_close = "REV"
+            elif be_trigger_R and pos is not None and not pos["be_moved"]:
+                sign = 1 if is_long else -1
+                mfe = (r["high"] - pos["entry"]) if is_long else (pos["entry"] - r["low"])
+                if mfe >= be_trigger_R * pos["risk_pts"]:
+                    pos["sl"] = pos["entry"] + sign * be_lock_R * pos["risk_pts"]
+                    pos["be_moved"] = True
         if (not just_reversed and pos is None and pending is None and not locked
                 and (r["ok_l"] or r["ok_s"])):
             side = "LONG" if r["ok_l"] else "SHORT"
@@ -148,7 +170,7 @@ def simulate(df, p, start=WARMUP_BARS, next_open=True):
             if next_open:
                 pending = sig
             else:
-                pos = dict(sig, entry_time=r["time"], entry=r["close"])
+                pos = dict(sig, entry_time=r["time"], entry=r["close"], be_moved=False)
     return trades, pos, pending
 
 
