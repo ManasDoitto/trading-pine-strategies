@@ -106,6 +106,7 @@
 <div class="nav"><div class="nav-inner">
   <a href="#hero" data-jump="hero">Overview</a>
   <a href="#instruments" data-jump="instruments">Instruments</a>
+  <a href="#integrity" data-jump="integrity">Track-Record Integrity (30 Dec)</a>
   <a href="#cross" data-jump="cross">Cross-Instrument</a>
   <a href="#tfstudy" data-jump="tfstudy">Timeframe Study (28 Sep)</a>
   <a href="#silverh2h" data-jump="silverh2h">Silver H2H (26 Sep)</a>
@@ -129,7 +130,7 @@ document.querySelectorAll('.nav a[data-jump]').forEach(function(a){
 <div class="wrap">
 
   <div class="hero" id="hero">
-    <div class="muted">github.com/ManasDoitto/trading-pine-strategies &middot; updated 28 Sep 2026 (5m vs 15m timeframe study added)</div>
+    <div class="muted">github.com/ManasDoitto/trading-pine-strategies &middot; updated 30 Dec 2026 (live numbers refreshed on current full history + exact production params; track-record integrity check added)</div>
     <h1 style="font-size:26px;margin-top:6px;">Strategy Comparison Dashboard</h1>
     <p class="muted" style="max-width:720px;">Every strategy family tested this project across CrudeOil, Gold, Silver, BankNifty and Nifty on MCX/NSE, 3m-5m, tiled non-overlapping walk-forward windows, points net of costs. Losing strategies are shown, not hidden &mdash; they're most of what was tried.</p>
     <div class="hero-stats" id="hero-stats"></div>
@@ -150,6 +151,58 @@ document.querySelectorAll('.nav a[data-jump]').forEach(function(a){
   <div id="panels"></div>
   </div>
 
+
+  <div class="card" id="integrity" style="margin-top:28px;border-color:#22c55e;">
+    <h2>Live Track-Record Integrity &mdash; 30 Dec 2026</h2>
+    <div class="note info">
+      All four headline numbers below were re-measured 30 Dec 2026 on each strategy's <b>exact production engine and params</b>
+      (<code>trading_agents/core/signals.py</code>/<code>signals_scalp.py</code>, <code>trading_agents/config.toml [strategy.*]</code>), run over the <b>full current history</b>
+      in <code>research_data/bars/*.csv</code> &mdash; not cost-adjusted (costs are the separate Black-76 premium-economics layer per instrument, see the option calculator card and source memory).
+      SILVERM's signal moved from MCX:SILVER1! to MCX:SILVERM1! itself on 2026-10-03 (production config <code>[strategy.SILVERM]</code>); the figures below are SILVERM1&rsquo;s own, not Silver&rsquo;s.
+    </div>
+
+    <h3>Refreshed headline numbers (full history through 30 Dec 2026)</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Instrument</th><th>Window</th><th>Trades</th><th>Win%</th><th>Win:Loss (R)</th><th>Expectancy</th><th>PF</th><th>Net pts</th><th>Max DD</th><th>Monte Carlo ruin odds</th></tr></thead>
+      <tbody>
+        <tr><td>CrudeOil (v4.2 reversal-exit)</td><td>1083d</td><td>895</td><td>21.0%</td><td>5.73</td><td>+0.358R / +15.4pts</td><td class="pos">1.772</td><td class="pos">+13,819</td><td>-1,398.8 (-45.4R)</td><td>0.2%</td></tr>
+        <tr><td>SILVERM (v4.1 bo(3), on SILVERM1 itself)</td><td>1084d</td><td>756</td><td>34.1%</td><td>3.01</td><td>+0.367R / +513.5pts</td><td class="pos">1.655</td><td class="pos">+388,214</td><td>-40,729 (-17.2R)</td><td>0.0%</td></tr>
+        <tr><td>BankNifty (Supertrend 20,3+vol)</td><td>386d</td><td>319</td><td>50.5%</td><td>1.10</td><td>+0.024R / +12.7pts</td><td class="pos">1.239</td><td class="pos">+4,050</td><td>-2,717 (-9.6R)</td><td style="color:#f87171;font-weight:600;">20.0%</td></tr>
+        <tr><td>Nifty (Tenkan/Kijun+EMA200)</td><td>9.7yr</td><td>3,545</td><td>50.2%</td><td>1.14</td><td>+0.037R / +1.9pts</td><td class="pos">1.158</td><td class="pos">+6,803</td><td>-1,747 (-17.5R)</td><td>0.1%</td></tr>
+      </tbody>
+    </table></div>
+    <div class="muted" style="margin-top:6px;">
+      R = pnl_pts / risk_pts per trade, so win:loss ratio/expectancy/DD are comparable across instruments despite very different price scales.
+      Breakeven win rate (1/(1+R:R)): CrudeOil 14.9%, SILVERM 25.0%, BankNifty 47.5%, Nifty 46.8% &mdash; BankNifty/Nifty actual win rate clears its own breakeven by only 2-3 points.
+      Monte Carlo = 2,000 bootstrap resamples (with replacement) of the realised R-multiples, same N per path &mdash; "ruin odds" is the share of those resampled paths that end net negative.
+      Full methodology, theoretical-vs-realised losing streaks, and calendar-month consistency: <code>professional-stats-suite-2026-12-30</code> memory (prompted by "The MATH OF WINNING in trading", The Art of Trading, youtube.com/watch?v=FGLuyx0aM-I).
+    </div>
+    <div class="note" style="margin-top:12px;">
+      <b>BankNifty is the fragile one of the four</b>: thinnest expectancy, smallest sample (319 trades/13mo), barely clears its own breakeven win rate, and a 20% Monte Carlo ruin probability &mdash;
+      1 in 5 resamples of this exact trade population, same length, ends net negative. Not broken, but the thinnest margin by far.
+    </div>
+
+    <h3 style="margin-top:22px;">Why the live/shadow book's OWN numbers don't match the table above</h3>
+    <p class="muted" style="max-width:900px;">Two multi-week Dhan access-token outages (~10-20 Oct, ~7 Nov-2 Dec 2026) plus 8 scattered single-day lapses silently stopped the live engine from checking signals on those days, for all four strategies &mdash;
+    now fixed with a 15-minute token-check timer. The backtest above was never affected (it's computed fresh from historical bars regardless of live uptime), but the live/shadow P&amp;L ledger only ever recorded whichever signals the engine was awake for. Splitting each strategy's full
+    backtest trades into "caught" (matched a real shadow-book entry) vs "missed" (outage-skipped) shows the gap was <b>not a neutral sample</b>:</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Instrument</th><th>Full-sample avg pts/trade</th><th>Live book's own record (caught)</th><th>What the outage ate (missed)</th><th>Read</th></tr></thead>
+      <tbody>
+        <tr><td>CrudeOil</td><td>+4.09</td><td>+3.65</td><td>+4.46</td><td>roughly neutral</td></tr>
+        <tr><td>SILVERM</td><td>+507.92</td><td>+324.88</td><td class="pos">+631.59</td><td>live book <b>understates</b> it</td></tr>
+        <tr><td>BankNifty</td><td>+10.34</td><td class="pos">+31.58 (56.9% win)</td><td class="neg">-16.75 (40.0% win)</td><td>live book <b>flatters</b> it</td></tr>
+        <tr><td>Nifty</td><td>-4.56</td><td class="pos">+1.51 (51.0% win)</td><td class="neg">-13.05 (34.3% win)</td><td>live book <b>flatters</b> it</td></tr>
+      </tbody>
+    </table></div>
+    <div class="note" style="margin-top:12px;">
+      <b>NIFTY's forward test: likely already past its own pre-registered DROP line.</b> The judging rule (<code>nifty-tenkan-forward-test</code> memory) reads a TradingView Pine script's own strategy table &mdash;
+      KEEP if forward PF &ge;1.05 &amp; DD&lt;2,500 after &ge;60 trades, DROP if PF&lt;0.85 at the 60-trade mark. That script wasn't found loaded on the shared forward-test chart when checked (repurposed for later research), so its live count couldn't be read directly.
+      Reconstructing the same forward window (2026-09-29 onward) on the production engine: <b>84 trades, PF 0.80, net -382.7 pts, maxDD -670.2</b> &mdash; already past the 60-trade minimum and below the DROP line.
+      The live shadow book alone looks fine over this window (+1.51 avg, 51% win) only because the outage ate a disproportionate share of its losers &mdash; that number should not be used to judge this test.
+      <b>Action: re-add the Pine script to the shared TV chart and read its table for the authoritative count before formally closing this out</b>, but the Python reconstruction is a strong signal it should already read DROP.
+    </div>
+  </div>
 
   <div class="card" id="silverh2h" style="margin-top:28px;border-color:#94a3b8;">
     <h2>Silver head-to-head &mdash; updated 26 Sep 2026</h2>
@@ -457,10 +510,10 @@ const INSTRUMENTS = {
        windowNet:[-664,-8,-273,49,-176,-491,-240,-224,2688,1387,108],
        params:{"Entry":"EMA touch pullback, sepMlt 0.5xATR (looser)","Trend filter":"EMA9/22","Stop":"pullback low +0.15xATR","Target":"2R","Session":"1000-2230 IST"},
        status:"warn", verdict:"Highest raw points, ties v4.0. Dies at 1 tick of slippage stress-test -- not robust to realistic execution costs.", src:"audit_summary.md"},
-      {name:"crude v4.2: reversal exit, no target (09:15) — TradingView-confirmed 27 Sep (LIVE, 28 Sep)", trades:885, tpm:29.6, win:20.0, pf:1.541, net:10623, dd:1279, sharpe:null, posw:"9/13",
+      {name:"crude v4.2: reversal exit, no target (09:15) — TradingView-confirmed 27 Sep (LIVE, refreshed 30 Dec)", trades:895, tpm:25.2, win:21.0, pf:1.772, net:13819, dd:1398.8, sharpe:1.66, posw:"9/13",
        windowNet:[293,93,1466,-739,255,87,175,-554,-133,374,8064,-3,1245],
        params:{"Entry":"SHA colour flip (same as crude #1)","Trend filter":"EMA9>EMA22","Stop":"10-bar swing +0.1xATR, min 1.5x, skip if >3x ATR","Target":"NONE -- exits only on the stop or a reversal exit","Session":"0915-2330 IST (script's default)"},
-       status:"ok", verdict:"New 27 Sep: crude #1's exact entry/stop, but the fixed 4R target is replaced with a reversal exit (close on an opposite valid SHA-flip+trend signal, filled next bar's open) or the stop, whichever comes first. Beats crude #1's 09:15 baseline on every axis: PF 1.229->1.541, net +5,672->+10,623 (+87%), DD 1,898->1,279 (-33%), at almost the same trade count -- confirmed independently on TradingView tiled replay, not just the harness. Costs: win rate drops to ~20% (far fewer, far bigger wins) and holds can run multiple days. The SAME idea at a 17:30 start does NOT hold up on TradingView (PF ties crude #1 exactly, net -16%) -- keep this at 09:15 only. DEPLOYED 28 Sep to the trading_exec Telegram-alert system (Python port in trading_agents/core/signals.py, reversal_exit=true): a fresh Python backtest on the same 2024-2026 bars gave 817 trades, net +14,148 -- a different window/method than the TV-replay figures at left (09:15-start harness vs full-history Python port), not a discrepancy to reconcile. See the Crude Tuning (27 Sep) card for the full comparison.", src:"crude_reversal_exit_tv_confirmation_2026_09_27.md + trading_exec deployment 2026-09-28"},
+       status:"ok", verdict:"New 27 Sep: crude #1's exact entry/stop, but the fixed 4R target is replaced with a reversal exit (close on an opposite valid SHA-flip+trend signal, filled next bar's open) or the stop, whichever comes first. Beats crude #1's 09:15 baseline on every axis: PF 1.229->1.541, net +5,672->+10,623 (+87%), DD 1,898->1,279 (-33%), at almost the same trade count -- confirmed independently on TradingView tiled replay, not just the harness. Costs: win rate drops to ~20% (far fewer, far bigger wins) and holds can run multiple days. The SAME idea at a 17:30 start does NOT hold up on TradingView (PF ties crude #1 exactly, net -16%) -- keep this at 09:15 only. DEPLOYED 28 Sep to the trading_exec Telegram-alert system (Python port in trading_agents/core/signals.py, reversal_exit=true). REFRESHED 30 Dec 2026 on the live production engine over the full available history (2024-01-10 .. 2026-12-28, 895 trades): PF 1.772, net +13,819, DD -1,398.8 (-45.4R in risk-multiples), expectancy +0.358R/trade, breakeven win rate only 14.9% vs actual 21.0%. Realised max losing streak (32) exceeds the theoretical estimate for this win rate/N (22.2) and the realised drawdown sits just past a 2,000-path Monte Carlo resample's median (-45.4R vs -40.7R median, within the 5th-95th band, 0.2% ruin odds) -- consistent with its low win rate producing high streak variance, not a red flag by itself. See Track-Record Integrity (30 Dec) card.", src:"crude_reversal_exit_tv_confirmation_2026_09_27.md + trading_exec deployment 2026-09-28 + pro_stats.py refresh 2026-12-30"},
       {name:"crude v4.2b: v4.2 + trailing stop (2.5R start, 2.0R trail) for a higher win rate", trades:940, tpm:31.6, win:28.7, pf:1.494, net:9698, dd:2115, sharpe:null, posw:"-",
        windowNet:[],
        params:{"Entry":"same as v4.2 (SHA flip + EMA9/22)","Stop":"initial swing stop, then trails 2.0xATR-equivalent (2.0R) behind price once gain reaches 2.5R","Target":"NONE -- stop or trail only, no reversal exit used here", "Session":"0915-2330 IST"},
@@ -506,10 +559,14 @@ const INSTRUMENTS = {
   silver: {
     label: "Silver", symbol: "MCX:SILVER1!", pv: 30, tf: "5m", months: 32.3, windows: 12, accent: "#94a3b8",
     strategies: [
-      {name:"bo(3) + 15–17h IST excluded [28 Sep] (LIVE)", trades:923, tpm:28.6, win:29.8, pf:1.63, net:361993, dd:65388, sharpe:null, posw:"-",
+      {name:"v4.1 bo(3), on SILVERM1 itself, 13-17h excluded + 0.35% min stop [LIVE since 3 Oct, refreshed 30 Dec]", trades:756, tpm:21.2, win:34.1, pf:1.655, net:388214, dd:40729, sharpe:3.08, posw:"-",
+       windowNet:[],
+       params:{"Entry":"SHA flip OR 3-bar Donchian breakout, on SILVERM1's own price action (not Silver's)","Trend filter":"EMA9 > EMA22 (long) / < (short)","Stop":"10-bar swing +0.1xATR, floored at 2.5xATR, skip if >5xATR, AND skip if stop < 0.35% of signal-bar close","Target":"3R fixed, no trailing","Risk mgmt":"Hard daily loss limit 350pts","Session":"0915-2330 IST minus 13-17h, holds overnight"},
+       status:"ok", verdict:"SIGNAL SOURCE CHANGED 2026-10-03: moved from the SILVER1 chart (bo(3) row below) to SILVERM1's OWN price action, at the trader's request (the signal chart should be the traded chart), plus widened the hour exclusion from 15-16h to 13-17h and added a 0.35%-of-close minimum stop filter (quiet-market protection, holdout-validated separately). REFRESHED 30 Dec 2026 on the live production engine over the full available SILVERM1 history (2024-01-09 .. 2026-12-29, 756 trades): PF 1.655, net +388,214 gross, DD -40,729 (-17.2R), expectancy +0.367R/trade, breakeven win rate only 25.0% vs actual 34.1%. Monte Carlo (2,000 resampled paths of this exact R-distribution): median DD -18.2R vs this realised path's -17.2R (slightly better than typical), ~0% ruin odds. Separately found: live shadow-book trades since 2026-10-03 caught only ~half the signals this fresh backtest finds (25 of 62 in the Sep29-Dec30 forward window) due to Dhan access-token outages, now fixed -- and the MISSED trades were the bigger winners on average (+631.59 vs +324.88 caught), so the live book has been UNDERSTATING this strategy's edge, not flattering it. See Track-Record Integrity (30 Dec) card.", src:"chat log 2026-09-28/29 + 2026-10-03 signal-source switch + pro_stats.py/outage_impact_check.py refresh 2026-12-30"},
+      {name:"bo(3) + 15–17h IST excluded [28 Sep] (superseded 3 Oct by SILVERM1 row above)", trades:923, tpm:28.6, win:29.8, pf:1.63, net:361993, dd:65388, sharpe:null, posw:"-",
        windowNet:[],
        params:{"Entry":"Same as bo(3) below, plus: no new entries with signal hour in {15,16} IST","Trend filter":"EMA9 > EMA22 (long) / < (short); no EMA200","Stop":"10-bar swing +0.1xATR, floored at 2.5xATR, skip if >5xATR","Target":"3R fixed, no trailing","Risk mgmt":"Hard daily loss limit 350pts","Session":"0915-2330 IST minus 15-17h, holds overnight"},
-       status:"ok", verdict:"Added 28 Sep 2026 on top of bo(3) below after that strategy's own dashboard revealed hours 15-16 IST losing money historically. Naively excluding whichever hour looked worst failed a train/holdout check on ALL FOUR live strategies (11-40% less profit out-of-sample) - textbook overfitting, confirmed with a bootstrap: scanning 15 hourly buckets for the worst one finds a bad-looking bucket ~54% of the time by chance alone, even with zero real hour effect. But 15-17h IST is also a STRUCTURAL low-liquidity gap (5m volume rank by hour is 0.87 correlated train-vs-holdout - the dead zone between the Indian morning session settling and London/COMEX building volume), and excluding it on that structural basis improved net profit and PF across 4 independent holdout splits (last 20/30/50/67% of history), every time, by +25k to +32k. The same structural filter was tested on Crude and BankNifty; it did NOT hold up out-of-sample for either (Crude ~flat, BankNifty -71% holdout, likely because Supertrend's own volume gate already self-filters quiet hours) - so this exclusion is Silver-only. Python/pandas backtest, same harness as bo(3) below; NOT yet independently confirmed on TradingView's replay engine. Net of 0.02%/side cost: +311,381.", src:"chat log 2026-09-28/29, trading_agents/core/signals.py exclude_hours"},
+       status:"warn", verdict:"Added 28 Sep 2026 on top of bo(3) below after that strategy's own dashboard revealed hours 15-16 IST losing money historically. Naively excluding whichever hour looked worst failed a train/holdout check on ALL FOUR live strategies (11-40% less profit out-of-sample) - textbook overfitting, confirmed with a bootstrap: scanning 15 hourly buckets for the worst one finds a bad-looking bucket ~54% of the time by chance alone, even with zero real hour effect. But 15-17h IST is also a STRUCTURAL low-liquidity gap (5m volume rank by hour is 0.87 correlated train-vs-holdout - the dead zone between the Indian morning session settling and London/COMEX building volume), and excluding it on that structural basis improved net profit and PF across 4 independent holdout splits (last 20/30/50/67% of history), every time, by +25k to +32k. The same structural filter was tested on Crude and BankNifty; it did NOT hold up out-of-sample for either (Crude ~flat, BankNifty -71% holdout, likely because Supertrend's own volume gate already self-filters quiet hours) - so this exclusion is Silver-only. SUPERSEDED 2026-10-03: the live signal moved to SILVERM1 itself (row above), with a widened hour exclusion and an added min-stop filter -- this row's numbers are SILVER1's, kept for history. Net of 0.02%/side cost: +311,381.", src:"chat log 2026-09-28/29, trading_agents/core/signals.py exclude_hours"},
       {name:"3-bar breakout + EMA9/22 trend, Silver #1 stops (bo(3)) [26 Sep] (superseded 28 Sep)", trades:839, tpm:28.0, win:31.5, pf:1.53, net:329029, dd:43748, sharpe:null, posw:"11/13 (TV replay)",
        windowNet:[],
        params:{"Entry":"Close breaks the prior 3-bar high (long) / low (short); SHA flip also allowed but triggers only 79 of 836 trades","Trend filter":"EMA9 > EMA22 (long) / < (short); no EMA200","Stop":"10-bar swing +0.1xATR, floored at 2.5xATR, skip if >5xATR","Target":"3R fixed, no trailing","Risk mgmt":"Hard daily loss limit 350pts","Session":"0915-2330 IST, holds overnight"},
@@ -544,10 +601,10 @@ const INSTRUMENTS = {
   bnf: {
     label: "BankNifty", symbol: "NSE:BANKNIFTY1!", pv: 30, tf: "5m/3m", months: 30.2, windows: 5, accent: "#3b82f6",
     strategies: [
-      {name:"Supertrend(20,3) flip + volume filter scalp — built from scratch, LIVE forward test 27 Sep", trades:1016, tpm:28.9, win:49.0, pf:1.284, net:14450, dd:1719, sharpe:null, posw:"6/6",
+      {name:"Supertrend(20,3) flip + volume filter scalp — built from scratch, LIVE forward test 27 Sep, refreshed 30 Dec", trades:319, tpm:25.2, win:50.5, pf:1.239, net:4050, dd:2717, sharpe:0.77, posw:"6/6",
        windowNet:[293,93,1466,-739,255,87,175,-554,-133,374,8064,-3,1245],
        params:{"Entry":"Supertrend(20,3) flip, only on above-average-volume bars","Stop":"10-bar swing +0.1xATR, floored at 1.0xATR","Target":"1.5R","Exit":"45-minute time-stop, forced flat 15:20-15:30","Session":"09:15-15:20 (native BankNifty session, not ported from crude/silver)"},
-       status:"ok", verdict:"Built from scratch for intraday day trading (24 native scalp/mean-reversion families tested, this is the winner), NOT ported from crude/silver -- those topped out at PF ~1.15 here. TradingView tiled replay, 6 windows spanning the full 3-year futures history: 6 of 6 windows individually profitable, PF stable 1.25-1.33 throughout. Return per unit of drawdown (14,450/1,719=8.4) is far better than v0.4's (1,403/1,620=0.87), at ~11x the trade frequency -- a deliberately higher-throughput, more frequent alternative to v0.4, not a replacement for it. DEPLOYED 28 Sep to the trading_exec Telegram-alert system (Python port, signals_scalp.py::supertrend_frame), replacing v0.4 which had been paused there since 18 Sep: a fresh Python backtest on the futures' own bars gave 997 trades, net +14,707 -- close to the TV-replay figures at left, different window/method.", src:"bnf_scratch_scalp_results_2026_09_27.md + bnf_supertrend_tune_results_2026_09_27.md + bnf_supertrend_tv_confirmation_2026_09_27.md + trading_exec deployment 2026-09-28"},
+       status:"warn", verdict:"Built from scratch for intraday day trading (24 native scalp/mean-reversion families tested, this is the winner), NOT ported from crude/silver -- those topped out at PF ~1.15 here. TradingView tiled replay, 6 windows spanning the full 3-year futures history: 6 of 6 windows individually profitable, PF stable 1.25-1.33 throughout. DEPLOYED 28 Sep to the trading_exec Telegram-alert system (Python port, signals_scalp.py::supertrend_frame), replacing v0.4 which had been paused there since 18 Sep. REFRESHED 30 Dec 2026 on the live production engine, but now only over the ~386-day span the current NSE_BANKNIFTY1! research bars actually cover (not the full 3-year TV replay quoted above): 319 trades, PF 1.239, net +4,050, DD -2,717 (-9.6R). This is the thinnest-margin live strategy of the four by the new professional-stats lens: expectancy only +0.024R/trade, breakeven win rate 47.5% vs actual 50.5% (barely clears it), and a 2,000-path Monte Carlo resample of its own trade population shows a 20% chance of ending net negative over the same horizon -- the only one of the four with a double-digit ruin probability. Downgraded status to 'warn' pending either a longer track record or a tighter edge. See Track-Record Integrity (30 Dec) card -- its live shadow book also looked better than reality (+31.58 avg/56.9% win caught vs +10.34 avg true full-sample) because the Dhan token outage happened to eat a disproportionate share of its losers.", src:"bnf_scratch_scalp_results_2026_09_27.md + bnf_supertrend_tune_results_2026_09_27.md + bnf_supertrend_tv_confirmation_2026_09_27.md + trading_exec deployment 2026-09-28 + pro_stats.py refresh 2026-12-30"},
       {name:"v0.6 5m EMA/VWAP Sweep (Spot, 60pt SL Cap)", trades:1420, tpm:47.3, win:34.2, pf:0.99, net:-174, dd:2273, sharpe:-0.50, posw:"2/5",
        windowNet:[-2117, -718, 592, 412, 1658],
        params:{"Trend regime":"EMA9>EMA22 (bullish) / < (bearish)","Sweep":"low < EMA22 or VWAP","Confirmation":"1-bar close above sweep high","Filters":"Max Risk Hard Cap = 60pts, Intraday Only (close 15:15)","Target":"2.0R (max 120pts)"},
@@ -585,9 +642,9 @@ const INSTRUMENTS = {
   nifty: {
     label: "Nifty 50", symbol: "NSE:NIFTY", pv: 1, tf: "5m/3m/15m", months: 31.7, windows: 5, accent: "#8b5cf6",
     strategies: [
-      {name:"Tenkan(9)/Kijun(26) cross + EMA200 scalp, EMA200 distance filter + RR2.5 — LIVE 29 Sep", trades:3461, tpm:30.4, win:50.4, pf:1.175, net:7186, dd:null, sharpe:null, posw:"10/10 years",
+      {name:"Tenkan(9)/Kijun(26) cross + EMA200 scalp, EMA200 distance filter + RR2.5 — LIVE 29 Sep, refreshed 30 Dec (FORWARD TEST LIKELY DROP)", trades:3545, tpm:30.4, win:50.2, pf:1.158, net:6803, dd:1746.7, sharpe:0.95, posw:"10/10 years",
        windowNet:[], params:{"Entry":"Ichimoku Tenkan(9)/Kijun(26) cross, filtered to trade only with the EMA200 trend, PLUS price >=1.0xATR from EMA200 (not just barely crossed)","Stop":"10-bar swing +0.1xATR, floored at 1.0xATR","Target":"2.5R (raised from 2.0R)","Exit":"45-minute time-stop, forced flat 15:20-15:30","Session":"09:15-15:20"},
-       status:"ok", verdict:"DEPLOYED 29 Sep, replacing the 28 Sep pick below. User found the original's per-trade edge too thin (49.8% win, ~1:1 avg win/loss, 3,892 trades) and asked for fewer, higher-quality trades. Tested ~28 stricter-entry variants total across two rounds on the same 9.5yr bars with a 70/30 train/holdout split -- ADX filters, Tenkan-Kijun cross-gap thresholds, RSI bands, 1-2 bar confirmation delays (sharply negative: even 1 bar of 'wait for confirmation' dropped PF to 1.093 and years-positive to 8/10), doubled Tenkan/Kijun periods (net went negative), EMA200 trend-slope confirmation (cost the 10/10-years record for a smaller full-period profit). Only the plain EMA200-distance gate held up cleanly: 11% fewer trades (3,892->3,461), PF 1.152->1.175, holdout net +2,392->+2,731, 10/10-years record intact. Win rate does not move meaningfully in ANY variant tried (49.4-51.6% throughout) -- this strategy's edge is a small R:R skew, not directional accuracy, and no entry filter changes that; this is very likely close to the real ceiling for Nifty index intraday price action on this data (also checked the full original 37-signal-family sweep for a lower-frequency alternative entirely -- nothing beats this family). Same underlying signal/history as the superseded row below.", src:"chat log 2026-09-29, trading_agents/core/signals_scalp.py::tenkan_frame (ema200_dist_min)"},
+       status:"warn", verdict:"DEPLOYED 29 Sep, replacing the 28 Sep pick below. User found the original's per-trade edge too thin (49.8% win, ~1:1 avg win/loss, 3,892 trades) and asked for fewer, higher-quality trades. Tested ~28 stricter-entry variants total across two rounds on the same 9.5yr bars with a 70/30 train/holdout split. Only the plain EMA200-distance gate held up cleanly: 11% fewer trades (3,892->3,461), PF 1.152->1.175, holdout net +2,392->+2,731, 10/10-years record intact. REFRESHED 30 Dec 2026 on the full history through 2026-12-30 (3,545 trades, matching the config's alerts_enabled=false observational status): PF 1.158, net +6,803, DD -1,746.7 (-17.5R), expectancy only +0.037R/trade, breakeven win rate 46.8% vs actual 50.2% (barely clears it) -- this strategy runs on a tiny per-trade edge made workable only by a very large sample. CRITICAL 30 Dec finding: reconstructing just the forward-test window (since 2026-09-29, the window the pre-registered KEEP/DROP rule judges) gives 84 trades, PF 0.80, net -382.7, maxDD -670.2 -- already past the 60-trade minimum and BELOW the pre-registered DROP line (PF<0.85). This wasn't visible from the live shadow book alone (which looked fine, +1.51 avg/51% win over the same window) because a Dhan token outage happened to eat a disproportionate share of its losing signals. The authoritative TradingView-tracked forward test should be re-checked before formally closing this out, but the full signal set says DROP. See Track-Record Integrity (30 Dec) card.", src:"chat log 2026-09-29, trading_agents/core/signals_scalp.py::tenkan_frame (ema200_dist_min) + pro_stats.py/outage_impact_check.py refresh 2026-12-30"},
       {name:"Tenkan(9)/Kijun(26) cross + EMA200 scalp — built fresh on 9.5yr Dhan history (superseded 29 Sep)", trades:3892, tpm:34.3, win:49.8, pf:1.151, net:6975, dd:1784, sharpe:null, posw:"10/10 years",
        windowNet:[], params:{"Entry":"Ichimoku Tenkan(9)/Kijun(26) cross, filtered to trade only with the EMA200 trend","Stop":"10-bar swing +0.1xATR, floored at 1.0xATR","Target":"2.0R","Exit":"45-minute time-stop, forced flat 15:20-15:30","Session":"09:15-15:20"},
        status:"warn", verdict:"Superseded 29 Sep by the EMA200-distance-filtered variant above (holdout-validated improvement, fewer trades as the user requested). First strategy in this entire project to be individually profitable in EVERY calendar year of its test span (2017-2026, 9.5 years, 177,972 5m bars from Dhan's real intraday history -- far deeper than TradingView offers for Nifty, ~6.3mo only). Fully volume-free (Tenkan/Kijun use only high/low, EMA200 uses close) -- important because Dhan's index volume field is 91% zero/broken. TradingView single-pass confirmation on its available recent window (~6.3mo): PF 1.011, +43 net -- close to breakeven on that one partial year, a real but not-fully-explained harness/TV gap for Nifty specifically, flagged rather than hidden. Was deployed 28 Sep to the trading_exec Telegram-alert system; a fresh Python backtest on the same 9.5yr bars reproduced this almost exactly (3,892 trades, PF 1.152, net +7,003, 10/10 years) after a same-bar-vs-next-bar time-stop timing bug was found and fixed during the port.", src:"nifty_dhan_fresh_results_2026_09_28.md + nifty_tenkan_switch_2026_09_28.md + dhan-historical-data-access memory + trading_exec deployment 2026-09-28"},
@@ -610,11 +667,11 @@ const FAMILIES = [
 ];
 
 const CROSS_TABLE = [
-  {inst:"BankNifty", strat:"Supertrend(20,3)+volume scalp — built from scratch, LIVE 27 Sep (v0.4 still best on raw PF, 2.5 tr/mo)", pf:1.284, net:14450, tpm:28.9, dd:1719},
-  {inst:"Silver",   strat:"v4.0 wide-ATR + fixed 350pt daily limit", pf:1.35, net:160845, tpm:24.2, dd:24551},
+  {inst:"BankNifty", strat:"Supertrend(20,3)+volume scalp — LIVE, refreshed 30 Dec (thinnest margin, 20% MC ruin odds)", pf:1.239, net:4050, tpm:25.2, dd:2717},
+  {inst:"SILVERM",   strat:"v4.1 bo(3) on SILVERM1 itself, 13-17h excl. — LIVE since 3 Oct, refreshed 30 Dec", pf:1.655, net:388214, tpm:21.2, dd:40729},
   {inst:"Gold",     strat:"v4.0 SHA flip, COMEX session", pf:1.13, net:16312, tpm:16.6, dd:null},
-  {inst:"CrudeOil", strat:"crude v4.2 (reversal exit, no target, 09:15) — TV-confirmed 27 Sep", pf:1.541, net:10623, tpm:29.6, dd:1279},
-  {inst:"Nifty",    strat:"Tenkan/Kijun+EMA200 scalp — built fresh on 9.5yr Dhan history, LIVE 28 Sep", pf:1.151, net:6975, tpm:34.3, dd:1784},
+  {inst:"CrudeOil", strat:"crude v4.2 (reversal exit, no target, 09:15) — LIVE, refreshed 30 Dec", pf:1.772, net:13819, tpm:25.2, dd:1399},
+  {inst:"Nifty",    strat:"Tenkan/Kijun+EMA200 scalp — LIVE but observational, refreshed 30 Dec (forward test likely DROP, PF 0.80)", pf:1.158, net:6803, tpm:30.4, dd:1747},
 ];
 
 const CORR_TABLE = [
@@ -668,8 +725,9 @@ function heatColor(v, maxAbs){
     <div class="stat"><div class="v">48+</div><div class="l">Pine scripts + 76 lab variants tested</div></div>
     <div class="stat"><div class="v">${total}</div><div class="l">Strategy rows in this dashboard</div></div>
     <div class="stat"><div class="v" style="color:#4ade80">${profitable}</div><div class="l">Genuinely profitable (PF&gt;1.15, real sample)</div></div>
-    <div class="stat"><div class="v">BankNifty v0.4</div><div class="l">Best statistically-weighted pick (PF 1.33)</div></div>
-    <div class="stat"><div class="v">Silver bo(3) + 15-17h excl.</div><div class="l">Leading silver candidate, live from 28 Sep, holdout-validated (PF 1.63 gross)</div></div>
+    <div class="stat"><div class="v">SILVERM bo(3)</div><div class="l">Strongest live edge, refreshed 30 Dec (PF 1.655, +388k gross, ~0% MC ruin odds)</div></div>
+    <div class="stat"><div class="v" style="color:#fbbf24">BankNifty: fragile</div><div class="l">Thinnest live margin, 20% Monte Carlo ruin odds over its own horizon (30 Dec)</div></div>
+    <div class="stat"><div class="v" style="color:#f87171">Nifty FT: likely DROP</div><div class="l">Forward test reads PF 0.80/84 trades on the full signal set (30 Dec) — TV confirmation pending</div></div>
   `;
 })();
 

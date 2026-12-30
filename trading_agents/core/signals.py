@@ -75,6 +75,18 @@ def v40_frame(bars, p):
         floor_pts = df["close"] * (float(min_stop_pct) / 100.0)
         df["ok_l"] = df["ok_l"] & (df["risk_l"] >= floor_pts)
         df["ok_s"] = df["ok_s"] & (df["risk_s"] >= floor_pts)
+    # max_risk_pts (Silver, 2026-12-20): hard ceiling on the stop/target DISTANCE itself, applied
+    # after qualification - unlike max_sl (an ATR multiple that scales up with volatility and so
+    # never actually caps anything), this is a fixed point value. During extreme-ATR stretches the
+    # swing-based stop can become very wide, producing a handful of outsized trades that dominate
+    # the backtest (top 1% of trades = 52% of all profit, pre-fix). Capping at ~4.25x the median
+    # historical signal's risk improved PF/net/maxDD AND concentration together, confirmed robust
+    # across a 3.5x-5.0x band, not a fragile single point. None/0 -> no-op. Revisit this number if
+    # silver's price/ATR level structurally shifts a lot from where it was when this was set.
+    max_risk_pts = p.get("max_risk_pts")
+    if max_risk_pts:
+        df["risk_l"] = df["risk_l"].clip(upper=float(max_risk_pts))
+        df["risk_s"] = df["risk_s"].clip(upper=float(max_risk_pts))
     return df
 
 

@@ -143,9 +143,15 @@ def check_exit_now_alerts(client, now=None):
 
 def handle_signal(client, sig, now):
     """Resolve the option, run the guards as warnings, alert, and record a shadow trade (or, when no
-    option can be priced, follow the signal on the underlying). Never blocks."""
+    option can be priced, follow the signal on the underlying). Never blocks the simulated tracking -
+    the one exception is the alert itself: while a real Dhan position is already open on this
+    instrument (any strategy, any side), the Telegram alert is muted (2026-12-18, the trader's call -
+    a fresh entry signal on a script they're already really holding is noise, not something to act
+    on) until that real position closes. Everything else - the shadow trade, the signals log, Process
+    B - keeps running exactly as it would otherwise."""
     strat = (agents_config().get("strategy", {}) or {}).get(sig.signal_instrument or sig.instrument) or {}
     ref_rr = strat.get("ref_rr") if sig.target is None else None
+    muted = sig.instrument in shadow.real_open_instruments(client)
     a = atm_mod.resolve(client, sig.instrument, sig.option_right, now)
     prem = atm_mod.premium_targets(a, sig, ref_rr=ref_rr)
     all_trades = shadow.load()
@@ -185,16 +191,21 @@ def handle_signal(client, sig, now):
         shadow.record_watch(watch)
         sig.status = "SIGNAL"
         sig.note = ((poller.MISSED_NOTE + " | ") if missed else "") + "; ".join(warnings)
+        if muted:
+            sig.note = (sig.note + " | " if sig.note else "") + "ALERT MUTED: real position already open on this instrument"
         signals.append(sig)
-        notify(f"[signal · simulated] {head}", ["SIMULATED - a strategy signal, not a trade in your Dhan account.", ""] + base + warn_lines + [
-            "", f"No simulated option trade ({why}). Followed on {sig.signal_label or 'the underlying'}:"
-                " you get [signal exit · simulated] when the strategy exits."], "warning" if warnings else "info")
+        if not muted:
+            notify(f"[signal · simulated] {head}", ["SIMULATED - a strategy signal, not a trade in your Dhan account.", ""] + base + warn_lines + [
+                "", f"No simulated option trade ({why}). Followed on {sig.signal_label or 'the underlying'}:"
+                    " you get [signal exit · simulated] when the strategy exits."], "warning" if warnings else "info")
         return dict(signal=sig.to_dict(), warnings=warnings, trade=None, watch=watch)
 
     trade = shadow.open_trade(sig, a, prem, now)
     shadow.record(trade)
     sig.status = "SHADOW"
     sig.note = trade["id"] + (" | " + "; ".join(warnings) if warnings else "")
+    if muted:
+        sig.note += " | ALERT MUTED: real position already open on this instrument"
     signals.append(sig)
     if prem.get("approx_target_premium") is not None:
         premium_target_txt = f" / target {_fmt(prem['approx_target_premium'])}"
@@ -202,23 +213,26 @@ def handle_signal(client, sig, now):
         premium_target_txt = f" / ~{_fmt(prem['approx_ref_target_premium'])} avg-win ref (not a real exit)"
     else:
         premium_target_txt = ""
-    notify(f"[signal · simulated] {head}", ["SIMULATED - a strategy signal, not a trade in your Dhan account.", ""] + base + [
-        "",
-        f"option {a['symbol']}  ({a['lots']} lots = {a['qty_units']} units, DTE {a['dte']})",
-        f"entry at ask {_fmt(a['entry_premium'])}  (bid {_fmt(a['bid'])}, spread {_fmt(a['spread_pct'],1)}%)",
-        f"IV {_fmt(a['iv'],1)}  delta {_fmt(a['delta'],3)}  theta {_fmt(a['theta'],1)}/day"
-        f"  ({_fmt(a.get('theta_pct_of_premium'),1)}% of premium)",
-        f"cost {_fmt(prem.get('cost_inr'),0)} INR   approx premium stop {_fmt(prem.get('approx_sl_premium'))}"
-        f"{premium_target_txt}",
-    ] + warn_lines + [
-        "",
-        "SHADOW ONLY - no order was placed.",
-    ], "warning" if warnings else "info")
+    if not muted:
+        notify(f"[signal · simulated] {head}", ["SIMULATED - a strategy signal, not a trade in your Dhan account.", ""] + base + [
+            "",
+            f"option {a['symbol']}  ({a['lots']} lots = {a['qty_units']} units, DTE {a['dte']})",
+            f"entry at ask {_fmt(a['entry_premium'])}  (bid {_fmt(a['bid'])}, spread {_fmt(a['spread_pct'],1)}%)",
+            f"IV {_fmt(a['iv'],1)}  delta {_fmt(a['delta'],3)}  theta {_fmt(a['theta'],1)}/day"
+            f"  ({_fmt(a.get('theta_pct_of_premium'),1)}% of premium)",
+            f"cost {_fmt(prem.get('cost_inr'),0)} INR   approx premium stop {_fmt(prem.get('approx_sl_premium'))}"
+            f"{premium_target_txt}",
+        ] + warn_lines + [
+            "",
+            "SHADOW ONLY - no order was placed.",
+        ], "warning" if warnings else "info")
     return dict(signal=sig.to_dict(), warnings=warnings, trade=trade)
 
 
 def handle_armed(client, sig, now):
-    """A BankNifty v0.4 stop entry was armed: say where the trigger is before any trade happens."""
+    """A BankNifty v0.4 stop entry was armed: say where the trigger is before any trade happens.
+    Muted the same way as handle_signal while a real position is already open on this instrument."""
+    muted = sig.instrument in shadow.real_open_instruments(client)
     a = atm_mod.resolve(client, sig.instrument, sig.option_right, now)
     above = sig.side == "LONG"
     lines = [f"trigger: {sig.signal_label} trades {'above' if above else 'below'} {_fmt(sig.entry_hint)}",
@@ -232,8 +246,11 @@ def handle_armed(client, sig, now):
         lines += ["option preview unavailable: " + "; ".join(a.get("reasons") or ["unknown"])]
     lines += ["", "No trade yet. [signal · simulated] follows only if the trigger is hit."]
     sig.status = "ARMED"
+    if muted:
+        sig.note = (sig.note + " | " if sig.note else "") + "ALERT MUTED: real position already open on this instrument"
     signals.append(sig)
-    notify(f"[setup armed · simulated] {sig.instrument} {sig.side} ({sig.strategy})", lines, "info")
+    if not muted:
+        notify(f"[setup armed · simulated] {sig.instrument} {sig.side} ({sig.strategy})", lines, "info")
     return dict(signal=sig.to_dict(), warnings=[], trade=None)
 
 
@@ -244,7 +261,7 @@ def tick(client, now=None):
     processes sharing its state file would race."""
     now = now or datetime.now()
     out = dict(at=now.replace(microsecond=0).isoformat(), signals=[], armed=0, followed=0, opened=0,
-               closed=[], watch_closed=[])
+               closed=[], watch_closed=[], confirmed_closed=[], risk_warnings=[])
     check_exit_now_alerts(client, now)                    # proactive - before the retrospective checks below
     for sig in poller.poll_once(client, now, since=poller.last_poll()):   # catches up after a restart/outage
         if sig.kind == "armed":
@@ -268,6 +285,25 @@ def tick(client, now=None):
             f"a 30% premium stop would have given {_fmt(t.get('premium_stop_net_inr'),0)} INR"
             if t.get("premium_stop_net_inr") is not None else "the 30% premium stop was never hit",
         ], "info")
+
+    _trades2, _confirmed, confirmed_closed, risk_warnings = shadow.sync_confirmed(client, now)
+    for t in confirmed_closed:
+        out["confirmed_closed"].append(t)
+        notify(f"[position closed] {t['instrument']} {t['side']}", [
+            "Your real Dhan position for this trade is now closed - confirmed against your own fills, not simulated.",
+            f"{t['symbol']}",
+            f"premium {_fmt(t['entry_premium'])} -> {_fmt(t['exit_premium'])}  ({_fmt(t.get('pct'),1)}%)",
+            f"net {_fmt(t.get('net_inr'),0)} INR after {_fmt(t['costs_inr'],0)} costs",
+            f"held {_fmt(t.get('hold_min'),0)} min",
+        ], "info")
+    for t in risk_warnings:
+        out["risk_warnings"].append(t)
+        notify(f"[risk warning] {t['instrument']} {t['side']} still open past {t['risk_warned_reason']}", [
+            "Your real Dhan position is STILL OPEN, but this strategy's own exit rule already fired -",
+            "you're now holding past where it would have exited. Not an action, just a heads-up.",
+            f"{t['symbol']}",
+            f"entry {_fmt(t['entry_premium'])}   last seen {_fmt(t.get('last_premium'))}",
+        ], "warning")
 
     _watches, watch_closed = shadow.mark_watches(client, now)
     for w in watch_closed:

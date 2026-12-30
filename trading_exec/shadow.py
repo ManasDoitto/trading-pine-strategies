@@ -17,10 +17,13 @@ import os
 from datetime import date, datetime, timedelta
 
 from trading_agents.core import instruments
+from trading_agents.core import option_symbols
 from trading_agents.core import signals as v40
 from trading_agents.core import signals_scalp as scalp
+from trading_agents.core import trades as dhan_trades
 from trading_agents.core.config import load_config as agents_config
 from trading_agents.core.market_data import intraday_bars
+from trading_agents.facts.journal import live_positions
 
 from .config import data_dir, load_config
 
@@ -299,6 +302,175 @@ def record(trade):
     trades.append(trade)
     save(trades)
     return trades
+
+
+# ---------------------------------------------------------------- Process B: confirmed real fills
+# A second, independent ledger, built only from signals the trader actually acted on in Dhan.
+# Process A (above) never changes: every signal keeps simulating on its own originally-signaled
+# strike/entry, regardless of what really happened. This compares that against what your own
+# trading actually produced - same strategy, real strike/entry, real fill timing.
+CONFIRMED_STORE = "shadow_trades_confirmed.json"
+CONFIRM_WINDOW_MIN = 5          # how long a signal waits for a matching real fill before it resets
+
+
+def confirmed_path():
+    return data_dir() / CONFIRMED_STORE
+
+
+def load_confirmed():
+    p = confirmed_path()
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+
+
+def save_confirmed(trades):
+    _atomic_write_json(confirmed_path(), trades)
+
+
+def real_open_instruments(client):
+    """Underlyings the trader currently holds a real Dhan position in - any strike, any price,
+    any strategy. Used to keep a script+strategy's Process-B slot occupied until the REAL
+    position closes, not until the simulated exit fires."""
+    return {option_symbols.underlying_of(p.get("symbol")) for p in live_positions(client)}
+
+
+def _matching_fill(fills, instrument, opened):
+    """All real fills for this signal's instrument inside the confirm window, grouped by contract
+    (security_id) - a position built across several orders or partial fills on the SAME contract is
+    one trade, not several. Returns the list of fills for whichever contract was actually traded
+    (the one with the most matching fills; ties go to the earliest), or None if nothing matches."""
+    matches = []
+    for f in fills:
+        if option_symbols.underlying_of(f.get("tradingSymbol")) != instrument:
+            continue
+        t = dhan_trades.parse_time(f.get("exchangeTime"))
+        if t is not None and opened - timedelta(minutes=1) <= t <= opened + timedelta(minutes=CONFIRM_WINDOW_MIN):
+            matches.append((t, f))
+    if not matches:
+        return None
+    by_contract = {}
+    for t, f in matches:
+        by_contract.setdefault(f.get("securityId"), []).append((t, f))
+    best = max(by_contract.values(), key=lambda grp: (len(grp), -min(t for t, _ in grp).timestamp()))
+    return [f for _, f in sorted(best, key=lambda x: x[0])]
+
+
+def open_confirmed_trade(orig, fills, now):
+    """A Process-B trade: the REAL fill(s)' own contract/strike/entry/qty, but the ORIGINAL signal's
+    sl/target/risk_pts/side/bar_time - the strategy's exit decision is about the underlying, not
+    which contract was bought, so mark() drives this exactly like any Process-A trade. fills may be
+    several partial/separate orders on the same contract - qty sums, entry is the qty-weighted average."""
+    fill = fills[0]
+    contract = option_symbols.from_fill(fill, trade_time=now)
+    qty = sum(int(f.get("tradedQuantity") or 0) for f in fills)
+    entry = (sum(int(f.get("tradedQuantity") or 0) * float(f.get("tradedPrice") or 0) for f in fills) / qty
+             if qty else 0.0)
+    ls = instruments.lot_size(orig["instrument"]) or 1
+    costs = load_config()["shadow"]["cost_per_lot_inr"] * max(qty / ls, 1) * 2
+    return dict(
+        id=f"{orig['id']}-confirmed", confirmed_from=orig["id"], observational=False,
+        signal_key=orig["signal_key"], strategy=orig["strategy"], instrument=orig["instrument"],
+        side=orig["side"], right=contract.right if contract else orig.get("right"),
+        symbol=fill.get("tradingSymbol"), security_id=fill.get("securityId"), segment=fill.get("exchangeSegment"),
+        instrument_type=orig.get("instrument_type"),
+        strike=contract.strike if contract else orig.get("strike"),
+        expiry=str(contract.expiry) if contract and contract.expiry else orig.get("expiry"),
+        dte_at_entry=orig.get("dte_at_entry"),
+        opened_at=now.replace(microsecond=0).isoformat(), bar_time=orig["bar_time"],
+        underlying_entry=orig.get("underlying_entry"), sl=orig["sl"], target=orig["target"],
+        signal_instrument=orig.get("signal_instrument"), signal_security_id=orig.get("signal_security_id"),
+        signal_segment=orig.get("signal_segment"), signal_series_type=orig.get("signal_series_type"),
+        signal_label=orig.get("signal_label"), signal_entry=orig.get("signal_entry"),
+        flat_at=orig.get("flat_at", ""),
+        risk_pts=orig["risk_pts"], rr=orig["rr"],
+        lots=round(qty / ls, 3) if ls else None, qty_units=qty,
+        entry_premium=entry, entry_bid=None, entry_ask=None,
+        entry_iv=None, entry_delta=None, entry_theta=None, entry_spread_pct=None,
+        approx_sl_premium=None, approx_target_premium=None,
+        cost_inr=round(entry * qty, 2), costs_inr=round(costs, 2),
+        status="OPEN", exit_at=None, exit_reason=None, underlying_exit=None, exit_premium=None,
+        premium_high=None, premium_low=None, net_inr=None, pct=None,
+        premium_stop_hit_at=None, premium_stop_premium=None, premium_stop_net_inr=None,
+    )
+
+
+def _real_close(client, ct):
+    """Has the REAL Dhan position for this exact contract actually gone flat, per the broker's own
+    position ledger - never the strategy's simulated rule? If so: (exit_time, exit_premium) from the
+    qty-weighted average of the closing (SELL) fill(s); None while the real account still holds it,
+    or while it has gone flat but no matching closing fill is visible yet (a brief timing gap)."""
+    r = client.get_positions()
+    rows = r.get("data") if isinstance(r, dict) else None
+    rows = rows if isinstance(rows, list) else []
+    live = next((p for p in rows if str(p.get("securityId")) == str(ct["security_id"])), None)
+    if live is not None and int(live.get("netQty") or 0) != 0:
+        return None
+    fills = dhan_trades.pull_today(client)
+    sells = [f for f in fills if str(f.get("securityId")) == str(ct["security_id"])
+             and f.get("transactionType") == "SELL"]
+    sell_qty = sum(int(f.get("tradedQuantity") or 0) for f in sells)
+    if not sells or sell_qty < ct["qty_units"]:
+        return None
+    exit_premium = (sum(int(f.get("tradedQuantity") or 0) * float(f.get("tradedPrice") or 0) for f in sells)
+                     / sell_qty)
+    exit_time = max(dhan_trades.parse_time(f.get("exchangeTime")) for f in sells)
+    return exit_time, exit_premium
+
+
+def sync_confirmed(client, now=None):
+    """Called once per poll tick, alongside mark_all(). For every Process-A trade open >=5 min
+    with no verdict yet: check for a matching real fill, tag it, and if found, open its Process-B
+    counterpart. A Process-B trade is NEVER auto-closed by the strategy's own simulated stop/target/
+    time-stop (that would misreport a still-open real position as exited) - it closes only once the
+    real Dhan position itself has gone flat. While it's still open and the strategy's own rule has
+    already fired (its time-stop passed, or price went through its stop/target), that's surfaced once
+    as a risk warning instead - you're holding past where this strategy would have exited - not a
+    repeat, and never an exit notice."""
+    now = now or datetime.now()
+    trades = load()
+    confirmed = load_confirmed()
+    changed = False
+    pending = [t for t in trades if t["status"] == "OPEN" and t.get("real_fill_confirmed") is None
+               and now - datetime.fromisoformat(t["opened_at"]) >= timedelta(minutes=CONFIRM_WINDOW_MIN)]
+    if pending:
+        fills = dhan_trades.pull_today(client)
+        for t in pending:
+            opened = datetime.fromisoformat(t["opened_at"])
+            matched = _matching_fill(fills, t["instrument"], opened)
+            t["real_fill_confirmed"] = matched is not None
+            t["real_fill_checked_at"] = now.replace(microsecond=0).isoformat()
+            changed = True
+            if matched is not None:
+                confirmed.append(open_confirmed_trade(t, matched, now))
+    if changed:
+        save(trades)
+    closed, warned = [], []
+    for ct in confirmed:
+        if ct["status"] != "OPEN":
+            continue
+        obars = _option_bars(client, ct, now)                     # tracked for the record, never for the exit decision
+        if not obars.empty:
+            ct["premium_high"] = float(obars["high"].max())
+            ct["premium_low"] = float(obars["low"].min())
+            ct["last_premium"] = float(obars["close"].iloc[-1])
+            ct["max_favourable_pts"] = round(ct["premium_high"] - ct["entry_premium"], 2)
+            ct["max_adverse_pts"] = round(ct["premium_low"] - ct["entry_premium"], 2)
+        real = _real_close(client, ct)
+        if real is not None:
+            exit_time, exit_premium = real
+            _close(ct, exit_time, None, "REAL_CLOSE", exit_premium)
+            closed.append(ct)
+            continue
+        if not ct.get("risk_warned"):
+            ubars = _underlying_bars(client, ct, now)
+            if ubars is not None and not ubars.empty:
+                t, level, reason = _exit(client, ct, ubars, now)
+                if t is not None:
+                    ct["risk_warned"] = True
+                    ct["risk_warned_reason"] = reason
+                    ct["risk_warned_at"] = now.replace(microsecond=0).isoformat()
+                    warned.append(ct)
+    save_confirmed(confirmed)
+    return trades, confirmed, closed, warned
 
 
 # ---------------------------------------------------------------- blocked-signal watches
